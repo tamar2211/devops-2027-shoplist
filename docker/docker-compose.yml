@@ -1,0 +1,52 @@
+services:
+
+  # מסד הנתונים: שומר את המוצרים. רק ה-backend מדבר איתו
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: shoplist
+      POSTGRES_USER: shopuser
+      POSTGRES_PASSWORD: shoppass
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ../sql/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shopuser -d shoplist"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # שרת ה-API ב-Python: מנהל את המוצרים, מדבר עם postgres, ומקבל בקשות מ-Nginx ומ-stats
+  backend:
+    build:
+      context: ../app/backend
+    environment:
+      DB_HOST: postgres
+      DB_NAME: shoplist
+      DB_USER: shopuser
+      DB_PASSWORD: shoppass
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # שירות הסטטיסטיקות ב-Node: מבקש נתונים מה-backend ומחשב סיכומים
+  stats:
+    build:
+      context: ../app/stats
+    environment:
+      BACKEND_URL: http://backend:5000
+    depends_on:
+      - backend
+
+  # Nginx: מגיש את הדף לדפדפן ומעביר בקשות API ל-backend ול-stats. הסרוויס היחיד שפתוח למחשב
+  frontend:
+    build:
+      context: ../app/frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+      - stats
+
+volumes:
+  postgres-data:
